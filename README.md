@@ -1,133 +1,162 @@
-
-
 # 🧠 ProofFlow Backend
 
-**Execution Layer for Funded, Verified Digital Work on Stellar**
+The system-of-record and orchestration engine for verifiable digital work.
 
-ProofFlow Backend powers the core execution protocol for escrowed digital work. It manages task lifecycle state machines, cryptographic work agreements, escrow orchestration, dispute resolution, reputation tracking, and external integrations (GitHub, Figma, Stellar USDC via Soroban).
+It manages task lifecycles, coordination logic, reputation, and integrations while delegating financial settlement to Soroban smart contracts on Stellar.
 
 ---
 
 ## 🚀 Overview
 
-ProofFlow is not a marketplace.
-It is a **programmable execution protocol**.
+ProofFlow Backend powers the execution layer of the ProofFlow protocol.
 
-This backend enforces:
+It is responsible for:
 
-* Escrow-backed task funding (USDC on Stellar)
-* Cryptographically signed work agreements
-* Time-bound execution and review flows
-* Automated settlement logic
-* Verifiable contribution tracking via GitHub
+* Task lifecycle state management
+* Work assignment and coordination
+* Review workflows
+* GitHub-based proof verification
 * Reputation computation
-* Dispute resolution workflows
+* Dispute orchestration
+* Event indexing from Soroban (settlement layer)
 
 ---
 
-## 🧱 Tech Stack
+## 🧠 Core Architecture Principle
 
-### Core Framework
+> **Backend defines and tracks work.
+> Soroban enforces and settles payments.
+> Frontend connects users to both.**
 
-* [NestJS](https://nestjs.com/) — Modular backend architecture
-* TypeScript — Type safety across the system
 
-### Data Layer
 
-* PostgreSQL — Primary database
-* Prisma — ORM and migrations
+Instead:
 
-### Infrastructure
+* Backend = work lifecycle truth (system of record)
+* Soroban = financial truth (escrow + settlement)
+* Frontend = interaction layer
 
-* Redis — Caching + queue state
-* BullMQ — Job queues (escrow, reminders, auto-release)
-* WebSockets — Real-time task updates
+---
 
-### Blockchain Layer
+# 🏗️ System Architecture
 
-* Stellar Network — USDC settlement layer
-* Soroban Smart Contracts — Escrow + state enforcement
+## 🔵 High-Level Design
 
-### Integrations
+```id="h52b7g"
+                ┌────────────────────────────┐
+                │        Frontend            │
+                │  Transaction + UI Layer    │
+                └──────────┬─────────────────┘
+                           │
+                           ▼
+                ┌────────────────────────────┐
+                │        Backend API         │
+                │ System of Record Layer     │
+                └───────┬───────────┬────────┘
+                        │           │
+                        ▼           ▼
+             PostgreSQL + Redis   GitHub API
+             Workflow Engine      Reputation Engine
+             Dispute System      WebSocket Gateway
+                        │
+                        ▼
+            Soroban Event Indexer (Read-only)
+                        │
+                        ▼
+        ┌────────────────────────────────────┐
+        │     Soroban Smart Contracts        │
+        │   Escrow + Payment Settlement      │
+        └────────────────────────────────────┘
+```
 
-* GitHub OAuth + Webhooks — Proof of work validation
-* Figma API — Design verification (planned/phase 1)
+---
+
+## 🧱 System Responsibilities
+
+### 🔵 Backend (System of Record + Orchestration Layer)
+
+Responsible for:
+
+* Task lifecycle state machine
+* Assignment logic
+* Review workflow coordination
+* GitHub verification (proof of work)
+* Reputation computation
+* Dispute coordination
+* Event indexing from Soroban
+* API + WebSocket layer
+
+👉 Backend defines "what is happening in work"
+
+---
+
+### 🟣 Soroban (Settlement Layer — External System)
+
+Responsible for:
+
+* USDC escrow locking
+* Payment release
+* Refund execution
+* Dispute payout finalization
+* Agreement hash validation (minimal enforcement)
+
+👉 Soroban only handles financial truth
+
+Backend does NOT control funds directly.
 
 ---
 
 ## 📦 Core Modules
 
-### 1. Auth Module
-
-Handles:
-
-* Contributor login
-* Organization authentication
-* GitHub OAuth linking
-* Wallet linking (Stellar)
-
 ---
 
-### 2. Users Module
+### 1. Tasks Module (System of Record)
 
-Manages:
+This is the authoritative workflow engine.
 
-* Contributors
-* Maintainers (organizations)
-* Reputation profiles
-* Role-based access control
+```ts id="3l0r9m"
+CREATED
+FUNDED
+ASSIGNED
+IN_PROGRESS
+UNDER_REVIEW
+COMPLETED
+DISPUTED
+EXPIRED
+```
 
----
-
-### 3. Tasks Module (Core System)
-
-Responsible for the full execution lifecycle:
-
-#### Task States
-
-* `CREATED`
-* `FUNDED`
-* `ASSIGNED`
-* `IN_PROGRESS`
-* `UNDER_REVIEW`
-* `COMPLETED`
-* `DISPUTED`
-* `EXPIRED`
-
-#### Features:
+Responsibilities:
 
 * Task creation
-* Scope definition
 * Assignment logic
-* Deadline enforcement
-* State transitions
+* Lifecycle transitions
+* State persistence
+* Workflow validation
 
 ---
 
-### 4. Escrow Module (Stellar / Soroban)
+### 2. Escrow Integration Module (Soroban Bridge)
 
 Handles:
 
-* USDC deposit locking
-* Smart contract interaction
-* Release conditions
-* Refund logic
+* Creating escrow requests
+* Monitoring funding status
+* Triggering payout transactions (via frontend + signed actions)
+* Listening to settlement events
 
-Key rules:
+Important:
 
-* No funding → no task execution
-* No contract → no escrow
-* No approval → no payout
+> Backend never directly moves funds.
+
+It only coordinates and reacts.
 
 ---
 
-### 5. Work Agreement Module
+### 3. Work Agreement Module
 
-Implements cryptographic scope locking.
+Stores structured work definitions:
 
-#### Structure
-
-```json
+```json id="8c8j8q"
 {
   "title": "Task name",
   "deliverables": [],
@@ -137,149 +166,162 @@ Implements cryptographic scope locking.
 }
 ```
 
-#### Behavior:
+Responsibilities:
 
-* Normalized JSON hashing (SHA256)
-* Immutable agreement snapshot
-* Stored on-chain + database
+* Normalize agreement data
+* Generate SHA256 hash
+* Sync hash with Soroban escrow contract
+* Store canonical off-chain record
 
 ---
 
-### 6. Review Module
+### 4. Review Module
 
 Handles:
 
-* Maintainer review workflow
+* Submission review lifecycle
 * Approval / rejection logic
-* Review deadlines
-* Auto-release triggers
+* Time-bound review enforcement
+* Triggering settlement or dispute flow
 
-Rules:
+If review expires:
 
-* If review expires → auto-settle to contributor
-* If rejected → dispute or revision loop
-
----
-
-### 7. Dispute Module
-
-Triggered when:
-
-* Work rejection occurs
-* Scope disagreement arises
-* Delivery mismatch is flagged
-
-#### Resolution system:
-
-* Weighted jury voting (reputation-based)
-* Outcome:
-
-  * Pay contributor
-  * Refund maintainer
-  * Split payout
+* backend signals auto-release condition
+* Soroban executes payout logic
 
 ---
 
-### 8. GitHub Verification Module
+### 5. Dispute Module
 
-Validates proof of work.
+Manages dispute lifecycle:
 
-Only counts:
+* Evidence collection
+* Dispute creation
+* Jury selection (if applicable)
+* Resolution computation
 
-* Merged PRs
-* Verified repository connections
+Final payout outcome is executed on Soroban.
+
+---
+
+### 6. GitHub Verification Module
+
+Validates proof of work using:
+
+* merged PRs
+* repository OAuth verification
+* contributor identity linkage
 
 Rejects:
 
-* Raw commits
-* Local git activity
-* Fake contribution signals
+* raw commits
+* fake activity signals
+* unverified repos
 
 ---
 
-### 9. Reputation Module
+### 7. Reputation Module
 
-Computes a single trust score based on:
+Computes trust score based on:
 
-* Completion rate
-* Dispute frequency
-* Payout volume
-* Review latency
-* Organization credibility
+* task completion rate
+* dispute frequency
+* payout history
+* review latency
+* organization credibility
 
-> No badges. No XP. No gamification layers.
+Important:
 
----
-
-### 10. Contribution Graph Module
-
-Creates permanent records of:
-
-* Completed tasks
-* Verified GitHub proof
-* Payment history
-* Organization relationships
-
-This is the **long-term identity layer** of ProofFlow.
+> Reputation is OFF-CHAIN computed and stored.
 
 ---
 
-### 11. Queue System (BullMQ)
+### 8. Contribution Graph Module
 
-Handles background jobs:
+Stores immutable work history:
 
-* Escrow funding confirmation
-* Deadline enforcement
-* Review timeout checks
-* Auto-release execution
-* Reputation recalculation
-* Webhook processing (GitHub, etc.)
+* completed tasks
+* verified GitHub proofs
+* payout history
+* organizational relationships
 
----
-
-### 12. Realtime Module (WebSockets)
-
-Provides live updates for:
-
-* Task state changes
-* Review status
-* Assignment updates
-* Payment settlement
-* Dispute events
+This forms the **professional identity layer** of ProofFlow.
 
 ---
 
-## 🔁 Task Lifecycle (End-to-End)
+### 9. Event Indexing Module (Soroban → Backend)
 
+Listens to blockchain events:
+
+* escrow funded
+* payout released
+* dispute resolved
+* agreement verified
+
+Responsibilities:
+
+* update backend state
+* sync PostgreSQL projections
+* trigger downstream workflows
+
+---
+
+### 10. Queue System (BullMQ)
+
+Handles background processes:
+
+* review deadlines
+* reminders
+* GitHub webhook retries
+* reputation recalculation
+* event reprocessing
+* async workflow tasks
+
+---
+
+### 11. Realtime Module (WebSockets)
+
+Streams:
+
+* task updates
+* review updates
+* assignment changes
+* settlement confirmations
+* dispute updates
+
+---
+
+## 🔁 End-to-End System Flow
+
+```id="m3h2q9"
+Create Task (Backend)
+      ↓
+Fund Escrow (Soroban via Frontend)
+      ↓
+Backend marks FUNDED
+      ↓
+Assign Contributor (Backend)
+      ↓
+Execute Work (External)
+      ↓
+Submit Work (Frontend → Backend)
+      ↓
+Review (Backend)
+      ↓
+Approve / Dispute (Backend)
+      ↓
+Settlement Execution (Soroban)
+      ↓
+Event Indexing (Backend)
+      ↓
+Final State Update (Backend DB)
 ```
-CREATE TASK
-→ FUND ESCROW
-→ ASSIGN CONTRIBUTOR
-→ SIGN WORK AGREEMENT
-→ IN_PROGRESS
-→ SUBMIT WORK
-→ UNDER_REVIEW
-→ APPROVE / DISPUTE
-→ SETTLEMENT
-→ CONTRIBUTION GRAPH UPDATE
-```
 
 ---
 
-## 🔐 Security Principles
+## 🔐 Environment Variables
 
-* Escrow-first execution (no funding = no work)
-* Immutable scope via SHA256 hashing
-* Contract-driven state transitions
-* No manual payment release paths
-* Verified GitHub identity only for proof of work
-* Role-based access control (RBAC)
-
----
-
-## ⚙️ Environment Variables
-
-```env
+```env id="v3q1k9"
 DATABASE_URL=
 REDIS_URL=
 
@@ -297,99 +339,67 @@ WEBHOOK_SECRET=
 
 ---
 
-## 🧪 Local Development
+## 🧠 Key Design Rules
 
-### 1. Install dependencies
-
-```bash
-npm install
-```
-
-### 2. Run database
-
-```bash
-docker-compose up -d
-```
-
-### 3. Run migrations
-
-```bash
-npx prisma migrate dev
-```
-
-### 4. Start backend
-
-```bash
-npm run start:dev
-```
+* Backend owns workflow truth
+* Soroban owns financial truth
+* Backend never directly moves funds
+* All blockchain interactions are event-driven
+* Postgres = system of record for work lifecycle
+* Blockchain = settlement verification layer only
 
 ---
 
-## 🧭 API Structure
+## ⚡ API Structure
 
-Base URL:
+### Tasks
 
-```
-/api/v1
-```
+* `POST /tasks`
+* `POST /tasks/:id/assign`
+* `POST /tasks/:id/submit`
+* `POST /tasks/:id/review`
 
-### Key endpoints
-
-#### Tasks
-
-* `POST /tasks` — Create task
-* `POST /tasks/:id/fund` — Fund escrow
-* `POST /tasks/:id/assign` — Assign contributor
-* `POST /tasks/:id/submit` — Submit work
-* `POST /tasks/:id/review` — Review submission
-
-#### Agreements
+### Work Agreements
 
 * `POST /agreements/sign`
 * `GET /agreements/:id`
 
-#### Escrow
+### Escrow (Orchestration Only)
 
-* `POST /escrow/deposit`
-* `POST /escrow/release`
-* `POST /escrow/refund`
+* `POST /escrow/initiate`
+* `POST /escrow/monitor`
 
-#### Disputes
+### Disputes
 
 * `POST /disputes/create`
-* `POST /disputes/vote`
+* `POST /disputes/resolve`
 
 ---
 
-## 🧠 Key Design Philosophy
+## 🚀 Positioning
 
-ProofFlow backend is built on one principle:
+ProofFlow Backend is:
 
-> **Work should behave like a financial transaction, not a social agreement.**
-
-That means:
-
-* scope is locked, not negotiated endlessly
-* time is enforced, not suggested
-* payment is automatic, not requested
-* proof is verifiable, not claimed
+> The orchestration engine for structured, verifiable digital work coordination
 
 ---
 
-## 📊 Future Extensions
+## 🧭 Final System Definition
 
-* Multi-chain escrow support (beyond Stellar)
-* AI-assisted review summarization
-* Automated scope validation
-* Cross-platform proof adapters (Figma, Notion, Linear)
-* DAO-based dispute juries
+ProofFlow is now cleanly separated:
 
----
-
-## 📄 License
-
-Proprietary (or TBD)
+* **Backend → truth of work (workflow + coordination)**
+* **Soroban → truth of money (escrow + settlement)**
+* **Frontend → interaction + transaction layer**
 
 ---
+
+## ⚡ Why this architecture works
+
+* Fast iteration (workflow stays off-chain)
+* Strong financial guarantees (on-chain settlement)
+* Clean separation of concerns
+* Lower smart contract complexity
+* Scalable dispute + reputation logic
 
 
